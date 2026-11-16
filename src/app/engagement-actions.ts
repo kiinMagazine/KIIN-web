@@ -23,7 +23,7 @@ async function likeCount(postId:string){
 
 /** Estado para una publicación (las páginas son estáticas: se consulta al cargar). */
 export async function engagementState(postId:unknown):Promise<EngagementResult>{try{
-  if(!id.safeParse(postId).success)return {ok:false,loggedIn:false,message:'Publicación inválida.'};
+  if(!id.safeParse(postId).success)return {ok:false,loggedIn:false,message:'No encontramos esa publicación. Recarga la página e inténtalo de nuevo.'};
   const pid=String(postId),likes=await likeCount(pid);
   const current=await currentAccount();
   if(!current){(await cookies()).delete(HINT_COOKIE);return {ok:true,loggedIn:false,message:'',likes};}
@@ -40,7 +40,7 @@ export async function engagementState(postId:unknown):Promise<EngagementResult>{
  */
 async function setFlag(table:'post_likes'|'post_saves',input:unknown,where:string):Promise<EngagementResult>{try{
   const parsed=z.object({postId:id,value:z.boolean()}).safeParse(input);
-  if(!parsed.success)return {ok:false,loggedIn:true,message:'Petición inválida.'};
+  if(!parsed.success)return {ok:false,loggedIn:true,message:'No pudimos procesar la acción. Recarga la página e inténtalo de nuevo.'};
   const {client,user}=await requireUser();
   const {postId,value}=parsed.data;
   const {error}=value
@@ -78,7 +78,7 @@ export async function clearHistory():Promise<EngagementResult>{try{
 /** Guardar selecciones de la semana (se conservan en saved_items). Mismo criterio: fija el estado. */
 export async function setPickSave(input:unknown):Promise<EngagementResult>{try{
   const parsed=z.object({pickId:id,value:z.boolean()}).safeParse(input);
-  if(!parsed.success)return {ok:false,loggedIn:true,message:'Petición inválida.'};
+  if(!parsed.success)return {ok:false,loggedIn:true,message:'No pudimos procesar la acción. Recarga la página e inténtalo de nuevo.'};
   const {client,user}=await requireUser();
   const {pickId,value}=parsed.data;
   const {error}=value

@@ -17,7 +17,7 @@ function dbMessage(code:string,message=''){return code==='23514'&&message?messag
 export async function savePost(id:string|null,input:unknown):Promise<ActionResult>{try{
   const {client,user}=await authorizedClient();
   const parsed=postSchema.safeParse(input);if(!parsed.success)return invalid(parsed.error);
-  if(id&&!z.uuid().safeParse(id).success)return {ok:false,message:'Publicación inválida.'};
+  if(id&&!z.uuid().safeParse(id).success)return {ok:false,message:'No encontramos esa publicación. Recarga la página e inténtalo de nuevo.'};
   const {kind,review,...row}=parsed.data;
   let postId=id;
   if(id){

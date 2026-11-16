@@ -1,21 +1,23 @@
 'use client';
 import {useEffect,useState} from 'react';
+import {THEMES,THEME_KEY,type ThemeName} from '@/lib/theme';
+
+const LABELS:Record<ThemeName,string>={noche:'Noche',claro:'Claro',papel:'Papel'};
+const HINTS:Record<ThemeName,string>={noche:'Fondo carbón, para leer con poca luz',claro:'Fondo hueso, para leer de día',papel:'Fondo beige, para lecturas largas'};
+
+/** Selector de tema: tres opciones visibles. El tema ya viene aplicado desde el script del <head> (sin parpadeo); aquí solo se refleja y se cambia. */
 export default function Theme(){
-  const [theme,setTheme]=useState('papel');
+  const [theme,setTheme]=useState<ThemeName|null>(null);
   useEffect(()=>{
-    let value=window.matchMedia('(prefers-color-scheme: dark)').matches?'noche':'papel';
-    try{
-      const saved=localStorage.getItem('kiin-theme');
-      if(saved==='papel'||saved==='noche')value=saved;
-    }catch{}
-    document.documentElement.dataset.theme=value;
-    queueMicrotask(()=>setTheme(value));
+    const current=document.documentElement.dataset.theme as ThemeName|undefined;
+    queueMicrotask(()=>setTheme(current&&THEMES.includes(current)?current:'noche'));
   },[]);
-  function toggle(){
-    const value=theme==='papel'?'noche':'papel';
+  function choose(value:ThemeName){
     setTheme(value);
-    document.documentElement.dataset.theme=value;
-    try{localStorage.setItem('kiin-theme',value);}catch{}
+    document.documentElement.setAttribute('data-theme',value);
+    try{localStorage.setItem(THEME_KEY,value);}catch{}
   }
-  return <button className="theme-button" onClick={toggle} aria-label={`Activar tema ${theme==='papel'?'Noche':'Papel'}`}>{theme==='papel'?'Noche':'Papel'} <span aria-hidden="true">◐</span></button>;
+  return <div className="theme-switch" role="group" aria-label="Tema de lectura">
+    {THEMES.map(t=><button key={t} type="button" aria-pressed={theme===t} title={HINTS[t]} onClick={()=>choose(t)}>{LABELS[t]}</button>)}
+  </div>;
 }

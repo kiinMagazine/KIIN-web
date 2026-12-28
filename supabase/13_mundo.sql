@@ -66,6 +66,7 @@ create table public.artists (
   entry_rule public.mundo_entry_rule not null default 'base',
   kiin_pick boolean not null default false,
   first_seen_at timestamptz not null default now(),
+  first_seen_run bigint not null,               -- actualización en la que entró (la carga inicial no cuenta como «Nuevo»)
   last_seen_run bigint not null,
   state_changed_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -80,7 +81,7 @@ create index artists_genres on public.artists using gin(genres);
 create table public.artist_links (
   artist uuid not null references public.artists(mbid) on delete cascade,
   platform public.mundo_platform not null,
-  url text not null check(url ~ '^https://[^\s@]+$' and length(url)<=300),
+  url text not null check(url ~ '^https://[^/\s@:]+(/\S*)?$' and length(url)<=300), -- sin credenciales (user:pass@) antes del dominio
   source public.mundo_link_source not null,
   status public.mundo_link_status not null default 'sin_verificar',
   consecutive_failures smallint not null default 0 check(consecutive_failures>=0),
@@ -118,6 +119,8 @@ create table public.mundo_runs (
 -- Solo una actualización a la vez.
 create unique index mundo_runs_one_running on public.mundo_runs((true)) where status='en_curso';
 alter table public.artists add constraint artists_run foreign key(last_seen_run) references public.mundo_runs(id) on delete restrict;
+alter table public.artists add constraint artists_first_run foreign key(first_seen_run) references public.mundo_runs(id) on delete restrict;
+create index artists_first_run on public.artists(first_seen_run);
 create index artists_last_run on public.artists(last_seen_run);
 
 -- Pesos configurables del orden dentro de lo no visto. Una sola fila.
@@ -212,10 +215,15 @@ create function public.mundo_rand(seed text) returns double precision language s
   select ('x'||substr(md5(seed),1,8))::bit(32)::bigint/4294967296.0
 $$;
 
+-- «Nuevo»: entró hace menos de 30 días en una actualización posterior a la carga inicial.
+create function public.mundo_is_new(a public.artists) returns boolean language sql stable set search_path=public,pg_temp as $$
+  select a.first_seen_at>now()-interval '30 days' and a.first_seen_run>(select coalesce(min(id),a.first_seen_run) from public.mundo_runs where status='completa')
+$$;
+
 create function public.mundo_label(a public.artists) returns text language sql stable set search_path=public,pg_temp as $$
   select case
     when a.state='despego' then 'Ya despegó'
-    when a.first_seen_at>now()-interval '30 days' and exists(select 1 from public.mundo_runs r where r.status='completa' and r.id<a.last_seen_run) then 'Nuevo'
+    when public.mundo_is_new(a) then 'Nuevo'
     when a.growing then 'En crecimiento'
     when a.entry_rule='base' then 'Emergente'
     else 'Por descubrir' end
@@ -331,7 +339,9 @@ begin
   if p_mode='sorpresa' and cardinality(v_habit)>0 and (v_surprises+1)%cfg.explore_every=0 then v_explore:=true; end if;
 
   -- Candidatos no vistos (en la vuelta actual) y su puntuación.
-  create temporary table if not exists pg_temp.mundo_cand(mbid uuid,country char(2),score real,aff real,lk real,lk_name text,nov real,gr real,prev_seen timestamptz,match text[]) on commit drop;
+  if to_regclass('pg_temp.mundo_cand') is null then
+    create temporary table mundo_cand(mbid uuid,country char(2),score real,aff real,lk real,lk_name text,nov real,gr real,prev_seen timestamptz,match text[]) on commit drop;
+  end if;
   truncate pg_temp.mundo_cand;
   <<build>> loop
     insert into pg_temp.mundo_cand
@@ -349,7 +359,7 @@ begin
              else greatest(0,least(1,(select coalesce(sum((v_taste->>g)::real),0) from unnest(a.genres) g)/(v_maxw*sqrt(cardinality(a.genres))))) end aff,
         (select max(public.mundo_jaccard(a.genres,l.genres)) from public.artists l where l.mbid=any(v_likes)) lk,
         (select l.name from public.artists l where l.mbid=any(v_likes) and cardinality(l.genres)>0 order by public.mundo_jaccard(a.genres,l.genres) desc nulls last,l.mbid limit 1) lk_name,
-        case when a.first_seen_at>now()-interval '30 days' and exists(select 1 from public.mundo_runs r2 where r2.status='completa' and r2.id<a.last_seen_run) then 1.0
+        case when public.mundo_is_new(a) then 1.0
              else greatest(0,1-(current_date-a.last_release)/730.0) end::real nov,
         case when v_kiin_any then a.kiin_pick::int::real end kp) s
     where a.state='activo'
@@ -490,22 +500,22 @@ declare n text:=public.mundo_norm(trim(left(coalesce(q,''),60)));
 begin
   if length(n)<2 then return jsonb_build_object('countries','[]'::jsonb,'artists','[]'::jsonb,'genres','[]'::jsonb); end if;
   return jsonb_build_object(
-    'countries',coalesce((select jsonb_agg(jsonb_build_object('iso',iso,'es',name_es,'n',cnt) order by sc desc,cnt desc) from (
+    'countries',coalesce((select jsonb_agg(jsonb_build_object('iso',iso,'es',name_es,'n',cnt) order by sc desc,cnt desc) from (select * from (
       select c.iso,c.name_es,(select count(*) from public.artists a where a.country=c.iso and a.state='activo') cnt,
         greatest(similarity(public.mundo_norm(c.name_es),n),similarity(public.mundo_norm(c.name_en),n),
           case when public.mundo_norm(c.name_es) like n||'%' or public.mundo_norm(c.name_en) like n||'%' then 1 else 0 end,
           word_similarity(n,public.mundo_norm(c.name_es)),word_similarity(n,public.mundo_norm(c.name_en))) sc
-      from public.mundo_countries c) x where sc>=.45 order by sc desc,cnt desc limit 6),'[]'::jsonb),
+      from public.mundo_countries c) x0 where sc>=.45 order by sc desc,cnt desc limit 6) x),'[]'::jsonb),
     'artists',coalesce((select jsonb_agg(jsonb_build_object('mbid',mbid,'name',name,'country',country,'country_es',country_es,'state',state) order by sc desc) from (
       select a.mbid,a.name,a.country,c.name_es country_es,a.state,greatest(similarity(a.search_name,n),case when a.search_name like n||'%' then 1 else 0 end) sc
       from public.artists a join public.mundo_countries c on c.iso=a.country
       where a.state<>'fuera' and (a.search_name % n or a.search_name like n||'%')
       order by sc desc,a.mbid limit 6) y),'[]'::jsonb),
-    'genres',coalesce((select jsonb_agg(jsonb_build_object('slug',slug,'name',name_es,'n',cnt) order by sc desc) from (
+    'genres',coalesce((select jsonb_agg(jsonb_build_object('slug',slug,'name',name_es,'n',cnt) order by sc desc) from (select * from (
       select g.slug,g.name_es,(select count(*) from public.artists a where a.state='activo' and g.slug=any(a.genres)) cnt,
         greatest(similarity(public.mundo_norm(g.name_es),n),word_similarity(n,public.mundo_norm(g.name_es)),
           coalesce((select max(similarity(t.tag,n)) from public.mundo_genre_tags t where t.genre=g.slug),0)) sc
-      from public.mundo_genres g) z where sc>=.45 and cnt>0 order by sc desc limit 3),'[]'::jsonb));
+      from public.mundo_genres g) z0 where sc>=.45 and cnt>0 order by sc desc limit 3) z),'[]'::jsonb));
 end;$$;
 
 -- Lista de géneros con cuántos artistas activos tienen.
@@ -593,7 +603,7 @@ end;$$;
 
 -- Permisos de funciones: nada por defecto; solo las públicas a anon y authenticated.
 revoke all on function public.mundo_norm(text),public.mundo_date_text(date,smallint),public.mundo_list(text[]),public.mundo_jaccard(text[],text[]),public.mundo_rand(text),
-  public.mundo_label(public.artists),public.mundo_links(uuid),public.mundo_card(uuid),public.mundo_overview(),public.mundo_taste(text[],uuid[],uuid[],uuid[]),
+  public.mundo_is_new(public.artists),public.mundo_label(public.artists),public.mundo_links(uuid),public.mundo_card(uuid),public.mundo_overview(),public.mundo_taste(text[],uuid[],uuid[],uuid[]),
   public.mundo_kiin_history(uuid),public.mundo_recommend(text,text,uuid,text,boolean,uuid[],uuid[],text[],uuid[],uuid[],int),public.mundo_artist(uuid,uuid[]),
   public.mundo_search(text),public.mundo_genre_list(),public.mundo_react(uuid,smallint),public.mundo_set_genres(text[]),public.mundo_merge(jsonb,uuid[],uuid[],text[]),
   public.mundo_my_state(),public.mundo_my_map(uuid[]),public.mundo_forget() from public,anon,authenticated;

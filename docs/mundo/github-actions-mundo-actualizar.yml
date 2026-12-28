@@ -1,0 +1,39 @@
+# NO ACTIVO. Flujo propuesto para actualizar el catálogo de /mundo cada semana en producción.
+# Para activarlo (solo con aprobación del dueño):
+#   1. Mover este archivo a .github/workflows/mundo-actualizar.yml
+#   2. Agregar al candado (scripts/mundo/candado.mjs) un modo producción explícito y revisado
+#      (hoy el candado SOLO permite 127.0.0.1/localhost y este flujo fallaría a propósito).
+#   3. Crear los secretos del repositorio: MUNDO_DB_URL (conexión directa con rol limitado al esquema de /mundo),
+#      NEXT_PUBLIC_SUPABASE_URL y, opcional, LASTFM_API_KEY (requiere permiso comercial de Last.fm).
+#   4. Resolver licencias: etiquetas y géneros de MusicBrainz son CC BY-NC-SA (no comercial).
+name: Mundo · actualizar catálogo
+on:
+  schedule:
+    - cron: '0 9 * * 1'   # lunes 09:00 UTC (03:00 en Ciudad de México), después del volcado del fin de semana
+  workflow_dispatch: {}
+concurrency:
+  group: mundo-actualizar
+  cancel-in-progress: false
+jobs:
+  actualizar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Caché de volcados y etapas: permite reanudar si el trabajo se corta.
+      - uses: actions/cache@v4
+        with:
+          path: .cache
+          key: mundo-${{ github.run_id }}
+          restore-keys: mundo-
+      - name: Actualizar
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          MUNDO_DB_URL: ${{ secrets.MUNDO_DB_URL }}
+          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+        run: node --max-old-space-size=6144 scripts/mundo/actualizar.mjs

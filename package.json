@@ -20,7 +20,8 @@
     "mundo:actualizar": "node --max-old-space-size=6144 --env-file=.env.development.local scripts/mundo/actualizar.mjs",
     "mundo:enlaces": "node --env-file=.env.development.local scripts/mundo/verificar-enlaces.mjs",
     "mundo:muestra": "node --env-file=.env.development.local scripts/mundo/revisar-muestra.mjs",
-    "mundo:prueba-ui": "node scripts/mundo/prueba-ui.mjs"
+    "mundo:prueba-ui": "node scripts/mundo/prueba-ui.mjs",
+    "mundo:publicar": "node scripts/mundo/publicar.mjs"
   },
   "engines": {
     "node": ">=22"

@@ -1,6 +1,5 @@
-import {geoOrthographic,geoPath,geoGraticule10,geoDistance,geoContains,geoStream,type GeoPermissibleObjects} from 'd3-geo';
+import {geoOrthographic,geoPath,geoGraticule10,geoDistance,geoContains,geoStream,geoCentroid,type GeoPermissibleObjects} from 'd3-geo';
 import {feature,merge,mesh} from 'topojson-client';
-import {presimplify,simplify,quantile,sphericalTriangleArea} from 'topojson-simplify';
 import type {Topology,GeometryCollection} from 'topojson-specification';
 import type {Feature,Geometry} from 'geojson';
 
@@ -21,7 +20,7 @@ export class Globe{
   private ret=geoGraticule10();
   private dedos=new Map<number,[number,number]>();
   private W=0;private H=0;private dpr=1;private zoom=1;
-  private geo:null|{f:Feature<Geometry>[];todo:GeoPermissibleObjects;con:GeoPermissibleObjects;borde:GeoPermissibleObjects;vistos:GeoPermissibleObjects|null;topo:Topology;lite:Topology;fL:Feature<Geometry>[];todoL:GeoPermissibleObjects;conL:GeoPermissibleObjects;vistosL:GeoPermissibleObjects|null;gs:GeometryCollection['geometries'];ids:Map<number,MapCountry>}=null;
+  private geo:null|{f:Feature<Geometry>[];todo:GeoPermissibleObjects;con:GeoPermissibleObjects;borde:GeoPermissibleObjects;vistos:GeoPermissibleObjects|null;topo:Topology;rings:[number,number][][][];meta:{c:[number,number];r:number}[];fast:{pts:Float64Array;starts:number[]}[];gs:GeometryCollection['geometries'];ids:Map<number,MapCountry>}=null;
   private sel:MapCountry|null=null;private sobre:MapCountry|null=null;
   private anim:Anim|null=null;private inercia:[number,number]|null=null;private pulso=0;private raf=0;
   private col={} as Colors;private vis=true;private antes0=0;private ritmo=16;
@@ -46,12 +45,14 @@ export class Globe{
     this.paises=[...paises.filter(p=>p.iso),...points.map(p=>({...p,i:-1,point:true}))];
     const ids=new Map(paises.filter(p=>p.iso).map(p=>[p.i,p]));
     const fc=feature(topo,o) as unknown as {features:Feature<Geometry>[]};
-    // Versión simplificada (≈10 % de los puntos) para los cuadros en movimiento: menos proyecciones por cuadro.
-    const pre=presimplify(topo as never,sphericalTriangleArea);
-    const lite=simplify(pre,quantile(pre,.9)) as unknown as Topology,oL=lite.objects.countries as GeometryCollection;
-    const fL=(feature(lite,oL) as unknown as {features:Feature<Geometry>[]}).features;
-    this.geo={f:fc.features,todo:merge(topo,gs.filter((_,i)=>ids.has(i)) as never),con:merge(topo,[] as never),borde:mesh(topo,o,(a,b)=>a!==b),vistos:null,topo,gs,ids,
-      lite,fL,todoL:merge(lite,oL.geometries.filter((_,i)=>ids.has(i)) as never),conL:merge(lite,[] as never),vistosL:null};
+    // Para los cuadros en movimiento: anillos de cada país, su centro y su radio angular (para descartar o dibujar sin recorte).
+    const rings=fc.features.map(f=>{const g=f.geometry;return g.type==='Polygon'?g.coordinates as [number,number][][]:g.type==='MultiPolygon'?(g.coordinates as [number,number][][][]).flat():[];});
+    const meta=fc.features.map((f,i)=>{const c=geoCentroid(f) as [number,number];let r=0;for(const ring of rings[i])for(const pt of ring)r=Math.max(r,geoDistance(c,pt));return {c,r:r+.01};});
+    // Por punto: longitud en radianes, coseno y seno de la latitud (se reutilizan en cada cuadro).
+    const rad=Math.PI/180;
+    const fast=rings.map(rs=>{const n=rs.reduce((a,r)=>a+r.length,0),pts=new Float64Array(n*3),starts:number[]=[];let j=0;
+      for(const ring of rs){starts.push(j/3);for(const [lon,lat] of ring){pts[j++]=lon*rad;pts[j++]=Math.cos(lat*rad);pts[j++]=Math.sin(lat*rad);}}return {pts,starts};});
+    this.geo={f:fc.features,todo:merge(topo,gs.filter((_,i)=>ids.has(i)) as never),con:merge(topo,[] as never),borde:mesh(topo,o,(a,b)=>a!==b),vistos:null,topo,gs,ids,rings,meta,fast};
     for(const p of this.paises){
       if(p.point){p.r=.02;continue;}
       let m=0;const c=p.c;
@@ -65,14 +66,13 @@ export class Globe{
   private refreshSets(){
     if(!this.geo)return;
     const {topo,gs,ids}=this.geo;
-    const gl=(this.geo.lite.objects.countries as GeometryCollection).geometries;
     const act=(_:unknown,i:number)=>this.activos.has(ids.get(i)?.iso??''),vis=(_:unknown,i:number)=>this.vistos.has(ids.get(i)?.iso??'');
     // Tierra en dos grupos que no se enciman: sin artistas (todo) y con artistas (con). Cada punto se proyecta una vez.
     const noAct=(g:unknown,i:number)=>ids.has(i)&&!act(g,i);
-    this.geo.todo=merge(topo,gs.filter(noAct) as never);this.geo.todoL=merge(this.geo.lite,gl.filter(noAct) as never);
-    this.geo.con=merge(topo,gs.filter(act) as never);this.geo.conL=merge(this.geo.lite,gl.filter(act) as never);
-    const v=gs.filter(vis),vL=gl.filter(vis);
-    this.geo.vistos=v.length?merge(topo,v as never):null;this.geo.vistosL=vL.length?merge(this.geo.lite,vL as never):null;
+    this.geo.todo=merge(topo,gs.filter(noAct) as never);
+    this.geo.con=merge(topo,gs.filter(act) as never);
+    const v=gs.filter(vis);
+    this.geo.vistos=v.length?merge(topo,v as never):null;
     this.pide();
   }
   byIso(iso:string){return this.paises.find(p=>p.iso===iso)??null;}
@@ -111,6 +111,42 @@ export class Globe{
     }else this.pinta(this.cx,ahora,false);
   }
   private low:HTMLCanvasElement|null=null;
+  /**
+   * Tierra durante el movimiento. Países de espaldas: no se dibujan. Países completamente de frente: se proyectan punto
+   * por punto sin el recorte de d3 (lo más caro por cuadro). Solo los que cruzan el horizonte pasan por el recorte.
+   */
+  private tierraRapida(cx:CanvasRenderingContext2D){
+    const g=this.geo!,r=this.pr.rotate(),centro:[number,number]=[-r[0],-r[1]],H=Math.PI/2;
+    // Ortográfica rotada con γ=0: x = tx + s·sin(λ+λ0)·cosφ ; y = ty − s·(sinφ·cosΔφ + cos(λ+λ0)·cosφ·sinΔφ).
+    const rad=Math.PI/180,l0=r[0]*rad,cP=Math.cos(r[1]*rad),sP=Math.sin(r[1]*rad),[tx,ty]=this.pr.translate(),sc=this.pr.scale();
+    const exact=Math.abs(r[2]??0)<1e-9;
+    const paths=[new Path2D(),new Path2D(),new Path2D()];let anySeen=false;
+    for(let i=0;i<g.f.length;i++){
+      const iso=g.ids.get(i)?.iso;if(!iso)continue;
+      const m=g.meta[i],d=geoDistance(m.c,centro);
+      if(d-m.r>H)continue;
+      const targets=[paths[this.activos.has(iso)?1:0]];
+      if(this.vistos.has(iso)){targets.push(paths[2]);anySeen=true;}
+      for(const p of targets){
+        if(d+m.r<H&&exact){
+          const {pts,starts}=g.fast[i],n=pts.length/3;
+          for(let s=0;s<starts.length;s++){
+            const a0=starts[s],a1=s+1<starts.length?starts[s+1]:n;
+            for(let k=a0;k<a1;k++){
+              const a=pts[k*3]+l0,cl=pts[k*3+1],sl=pts[k*3+2];
+              const x=tx+sc*Math.sin(a)*cl,y=ty-sc*(sl*cP+Math.cos(a)*cl*sP);
+              if(k===a0)p.moveTo(x,y);else p.lineTo(x,y);
+            }
+            p.closePath();
+          }
+        }else{this.ruta.context(p as unknown as CanvasRenderingContext2D);this.ruta(g.f[i]);}
+      }
+    }
+    this.ruta.context(cx);
+    cx.fillStyle=this.col.tierra;cx.fill(paths[0]);
+    cx.fillStyle=this.col.tierra2;cx.fill(paths[1]);
+    if(anySeen){cx.fillStyle=this.rayado()!;cx.fill(paths[2]);}
+  }
   private cur!:CanvasRenderingContext2D;
   private pinta(cx:CanvasRenderingContext2D,ahora:number,ligero:boolean){
     this.cur=cx;this.ruta.context(cx);
@@ -120,9 +156,9 @@ export class Globe{
     if(!this.geo)return;
     const g=this.geo;
     if(!ligero)this.traza(this.ret,null,this.col.linea,1);
-    const mov=!!(this.anim||this.inercia||this.dedos.size),f=mov?g.fL:g.f;
-    this.traza(mov?g.todoL:g.todo,this.col.tierra);this.traza(mov?g.conL:g.con,this.col.tierra2);
-    const vs=mov?g.vistosL:g.vistos;if(vs)this.traza(vs,this.rayado());
+    const mov=!!(this.anim||this.inercia||this.dedos.size),f=g.f;
+    if(mov)this.tierraRapida(cx);
+    else{this.traza(g.todo,this.col.tierra);this.traza(g.con,this.col.tierra2);if(g.vistos)this.traza(g.vistos,this.rayado());}
     if(this.sobre&&this.sobre!==this.sel&&!this.sobre.point)this.traza(f[this.sobre.i],this.col.fg);
     if(this.sel&&!this.sel.point)this.traza(f[this.sel.i],this.col.naranja,this.col.sobre,1.5);
     if(!ligero)this.traza(g.borde,null,this.col.mar,.8);

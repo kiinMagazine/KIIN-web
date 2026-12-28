@@ -355,9 +355,12 @@ begin
     left join public.mundo_views v on uid is not null and v.user_id=uid and v.artist=a.mbid
     left join public.mundo_rounds rd on uid is not null and rd.user_id=uid and rd.country=a.country
     cross join lateral (select
-        case when v_maxw is null or cardinality(a.genres)=0 then null
+        -- Señal ausente del lado de la persona (sin gustos / sin «Me late») → su peso se reparte.
+        -- Si la persona sí tiene gustos y el artista no tiene género, no hay evidencia de coincidencia: cuenta 0.
+        case when v_maxw is null then null when cardinality(a.genres)=0 then 0
              else greatest(0,least(1,(select coalesce(sum((v_taste->>g)::real),0) from unnest(a.genres) g)/(v_maxw*sqrt(cardinality(a.genres))))) end aff,
-        (select max(public.mundo_jaccard(a.genres,l.genres)) from public.artists l where l.mbid=any(v_likes)) lk,
+        case when cardinality(v_likes)=0 then null
+             else coalesce((select max(public.mundo_jaccard(a.genres,l.genres)) from public.artists l where l.mbid=any(v_likes)),0) end lk,
         (select l.name from public.artists l where l.mbid=any(v_likes) and cardinality(l.genres)>0 order by public.mundo_jaccard(a.genres,l.genres) desc nulls last,l.mbid limit 1) lk_name,
         case when public.mundo_is_new(a) then 1.0
              else greatest(0,1-(current_date-a.last_release)/730.0) end::real nov,
@@ -440,10 +443,11 @@ begin
       case when r.lk is not null and r.lk>=.34 and r.lk_name is not null then format('Se parece a %s, que te latió.',r.lk_name) end,
       case when r.nov=1 then 'Entró al catálogo hace menos de 30 días.' end,
       case when r.gr is not null and r.gr>=.5 then format('Sus oyentes crecen más rápido que la mediana de %s.',(select name_es from public.mundo_countries where iso=r.country)) end);
-    if v_reason='' or (cardinality(r.match)=0 and p_mode<>'genero') then
-      v_reason:=concat_ws(' ',nullif(v_reason,''),
-        case when v_maxw is null then 'Aún no nos dices tus géneros.' end,
-        (select format('Su lanzamiento más reciente, «%s», es de %s.',a.last_release_title,public.mundo_date_text(a.last_release,a.last_release_precision)) from public.artists a where a.mbid=v_pick));
+    if v_reason='' then
+      -- Sin coincidencias de gusto, lo que más pesa es la novedad del último lanzamiento.
+      v_reason:=case
+        when v_maxw is null then format('Aún no eliges tus géneros, así que va por novedad: está entre lo más reciente de %s que no has visto.',(select name_es from public.mundo_countries where iso=r.country))
+        else format('No coincide con tus géneros; sale por novedad entre lo que no has visto de %s.',(select name_es from public.mundo_countries where iso=r.country)) end;
     end if;
   end if;
 

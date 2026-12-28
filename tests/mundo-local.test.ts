@@ -2,8 +2,6 @@
 //   PowerShell:  $env:MUNDO_INTEGRACION='1'; npx vitest run tests/mundo-local.test.ts
 import {describe,it,expect,beforeAll} from 'vitest';
 import {createClient,type SupabaseClient} from '@supabase/supabase-js';
-import nextEnv from '@next/env';
-// @ts-expect-error módulo .mjs sin tipos
 import {assertLocal} from '../scripts/mundo/candado.mjs';
 
 const RUN=process.env.MUNDO_INTEGRACION==='1';
@@ -12,7 +10,7 @@ type Rec={mbid?:string;name?:string;country?:string;seen?:number;total?:number;e
 describe.skipIf(!RUN)('Mundo contra Supabase local',()=>{
   let anon:SupabaseClient,u1:SupabaseClient,u2:SupabaseClient,u1id:string,big:string,small:{iso:string;n:number};
   beforeAll(async()=>{
-    nextEnv.loadEnvConfig(process.cwd(),true,{info(){},error(){}});
+    process.loadEnvFile('.env.development.local');
     assertLocal();
     const url=process.env.NEXT_PUBLIC_SUPABASE_URL!,key=process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
     const mk=()=>createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}});
@@ -75,6 +73,23 @@ describe.skipIf(!RUN)('Mundo contra Supabase local',()=>{
     expect((again as Rec).mbid).toBe(seen[0]); // el que vio hace más tiempo
     console.log(`[3] ${small.iso} (${small.n}): agotado → «más cercano» ${(data as Rec).nearest?.iso}; al volver a empezar sale primero ${(again as Rec).name}`);
   },60_000);
+
+  it('al iniciar sesión se junta el historial del navegador con el de la cuenta, sin duplicar',async()=>{
+    const count=async()=>(await u1.from('mundo_views').select('artist',{count:'exact',head:true})).count!;
+    const before=await count();
+    const {data:own}=await u1.from('mundo_views').select('artist').limit(2);
+    const {data:extra}=await anon.rpc('mundo_recommend',{p_mode:'pais',p_country:small.iso,p_seen:[]});
+    const views=[...own!.map(o=>({a:o.artist,t:Date.now()-86_400_000})),{a:(extra as Rec).mbid!,t:Date.now()}];
+    const r1=await u1.rpc('mundo_merge',{p_views:views,p_likes:[(extra as Rec).mbid],p_dislikes:[],p_genres:['rock']});
+    const after1=await count();
+    const r2=await u1.rpc('mundo_merge',{p_views:views,p_likes:[(extra as Rec).mbid],p_dislikes:[],p_genres:['rock']});
+    const after2=await count();
+    const {data:state}=await u1.rpc('mundo_my_state');
+    console.log(`[fusión] antes ${before} · tras juntar 3 (2 repetidos) ${after1} · al repetir ${after2} · me late: ${(state as {likes:string[]}).likes.length}`);
+    expect(r1.error).toBeNull();expect(r2.error).toBeNull();
+    expect(after1).toBe(before+1);expect(after2).toBe(after1);
+    expect((state as {genres:string[]}).genres).toContain('rock');
+  });
 
   it('7. una cuenta no puede leer el historial ni los gustos de la otra',async()=>{
     const mine=await u1.from('mundo_views').select('artist').eq('user_id',u1id);

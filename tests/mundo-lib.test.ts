@@ -1,8 +1,6 @@
 import {describe,it,expect} from 'vitest';
 import fs from 'node:fs';
-// @ts-expect-error módulo .mjs sin tipos
 import {classifyUrl,wikidataToUrl,parseMbDate,makeGenreMapper,percentile,selectCountry,growthOf,growthScores} from '../scripts/mundo/lib.mjs';
-// @ts-expect-error módulo .mjs sin tipos
 import {assertLocal,isLocalUrl} from '../scripts/mundo/candado.mjs';
 import * as L from '../src/lib/mundo/local';
 
@@ -79,7 +77,7 @@ describe('selección por país',()=>{
     expect(ids.has(mk(101,'','',0).mbid)).toBe(false); // nada en los últimos 24 meses
     expect(ids.has(mk(102,'','',0).mbid)).toBe(false); // sin dato de popularidad
     expect(ids.has(mk(0,'','',0).mbid)).toBe(false);   // por debajo del mínimo
-    expect([...ids].every(id=>{const x=list.find(l=>l.mbid===id)!;return x.pop!==null&&x.pop<r.p75;})).toBe(true);
+    expect([...ids].every(id=>{const x=list.find(l=>l.mbid===id)!;return x.pop!==null&&x.pop<r.p75!;})).toBe(true);
   });
   it('si no llega a la meta amplía a 10 años y luego a p85, y lo etiqueta',()=>{
     const list=[...Array.from({length:8},(_,i)=>mk(i,'2022-01-01','2026-06-01',10+i)),...Array.from({length:30},(_,i)=>mk(50+i,'2018-01-01','2026-06-01',10+i))];

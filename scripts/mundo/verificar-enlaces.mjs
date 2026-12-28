@@ -38,7 +38,7 @@ export async function check(platform,url){
 }
 
 async function main(){
-  const db=new pg.Client({connectionString:env.db});await db.connect();
+  const db=new pg.Pool({connectionString:env.db,max:4});
   const {rows}=await db.query(`select l.artist,l.platform::text platform,l.url,l.consecutive_failures,l.last_failure_on::text last_failure_on
     from public.artist_links l join public.artists a on a.mbid=l.artist
     where a.state='activo' and l.platform in ('spotify','youtube','tiktok') and l.status<>'oculto'

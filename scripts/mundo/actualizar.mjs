@@ -155,6 +155,7 @@ const SKIP_SECONDARY=new Set(['Compilation','Interview','Audiobook','Audio drama
 function addRelease(agg,ids,rg){
   if((rg['secondary-types']??[]).some(t=>SKIP_SECONDARY.has(t)))return;
   const d=parseMbDate(rg['first-release-date']);if(!d)return;
+  if(d.date>TODAY)return; // anunciado pero aún no sale: no cuenta como lanzamiento
   for(const credit of rg['artist-credit']??[]){
     const id=credit.artist?.id;if(!id||!ids.has(id))continue;
     const x=agg[id]??(agg[id]={first:d.date,last:d.date,title:rg.title,prec:d.prec,kind:rg['primary-type']??null,n:0});

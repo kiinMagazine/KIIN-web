@@ -26,9 +26,25 @@ export function siteBase(){
   throw new Error('Falta NEXT_PUBLIC_SITE_URL en producción.');
 }
 
+/** Solo desarrollo: buzón local de Supabase (Mailpit) en 127.0.0.1/localhost. Nunca sale a internet. */
+export function isLocalMailpit(url?:string){
+  if(!url)return false;
+  try{const h=new URL(url).hostname;return h==='127.0.0.1'||h==='localhost';}catch{return false;}
+}
+async function sendToMailpit(base:string,mail:Mail){
+  try{
+    const res=await fetch(`${base.replace(/\/$/,'')}/api/v1/send`,{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(SEND_TIMEOUT_MS),
+      body:JSON.stringify({From:{Email:'local@kiin.test',Name:'KIIN local'},To:[{Email:mail.to}],Subject:mail.subject,Text:mail.text,HTML:mail.html})});
+    if(!res.ok){console.error(`[mail] buzón local respondió ${res.status}`);return false;}
+    console.info(`[mail] (desarrollo) «${mail.subject}» quedó en el buzón local para ${maskEmail(mail.to)}.`);
+    return true;
+  }catch{console.error('[mail] buzón local no disponible');return false;}
+}
+
 /** Envía un correo. Devuelve false si no se pudo (el llamador no lo revela al usuario). Sin reintentos: una sola capa. */
 export async function sendMail(mail:Mail):Promise<boolean>{
   const key=process.env.RESEND_API_KEY;
+  if(!key&&process.env.NODE_ENV!=='production'&&isLocalMailpit(process.env.MAIL_DEV_MAILPIT_URL))return sendToMailpit(process.env.MAIL_DEV_MAILPIT_URL!,mail);
   if(!key){
     // Configuración del sistema, no culpa de quien pide el correo. Nunca se imprime el cuerpo.
     if(process.env.NODE_ENV!=='production'){console.info(`[mail] RESEND_API_KEY sin configurar (desarrollo): no se envió «${mail.subject}» a ${maskEmail(mail.to)}.`);return false;}

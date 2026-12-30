@@ -1,4 +1,5 @@
 'use client';
+import SpotifyPlayer from './SpotifyPlayer';
 import {useEffect,useRef,useState} from 'react';
 import {useActionLock} from '@/lib/use-action-lock';
 import Link from 'next/link';
@@ -15,12 +16,12 @@ const TABS:{id:Tab;label:string}[]=[{id:'perfil',label:'Perfil'},{id:'megusta',l
 const date=(iso:string)=>new Date(iso).toLocaleDateString('es-MX',{day:'numeric',month:'long',year:'numeric'});
 const href=(p:ProfilePost)=>p.kind==='review'?`/resenas/${p.slug}`:`/p/${p.slug}`;
 
-function PostList({items,verb,empty}:{items:ProfilePost[];verb:string;empty:React.ReactNode}){
+function PostList({items,verb,empty,player=false}:{items:ProfilePost[];verb:string;empty:React.ReactNode;player?:boolean}){
   if(!items.length)return <div className="empty-state">{empty}</div>;
   return <ul className="profile-list">{items.map(p=><li key={p.id}><Link href={href(p)} className="profile-item">
     <span className="profile-thumb">{p.cover?<KiinImage media={p.cover} square/>:<span className="image-empty square"><span>K</span></span>}</span>
     <span><span className="eyebrow">{p.kind==='review'?'Reseña':territoryNames[p.territory]}</span><strong>{p.title}</strong><small className="muted">{verb} el {date(p.at)}{p.views&&p.views>1?` · ${p.views} veces`:''}</small></span>
-  </Link></li>)}</ul>;
+  </Link>{player&&p.spotify_url&&<SpotifyPlayer url={p.spotify_url} title={p.title} label="Escuchar"/>}</li>)}</ul>;
 }
 
 /** Perfil: pestañas accesibles (flechas izquierda/derecha, Inicio/Fin), con el estado en el hash para poder enlazarlas. */
@@ -60,7 +61,7 @@ export default function Profile({profile,email,role,likes,saves,history,picks}:{
         <div className="form-actions"><button disabled={!ready||busy} onClick={()=>run(()=>updateFollows({follow_all:all,follow_territories:picked}),()=>router.refresh())}>Guardar lo que sigo</button><button disabled={!ready||busy} onClick={()=>run(markSeen,()=>router.refresh())}>Marcar novedades como vistas</button></div>
       </>}
       {tab==='megusta'&&<><h2>Publicaciones que te gustan</h2><PostList items={likes} verb="Te gustó" empty={<><p>Todavía no le das me gusta a nada.</p><p>Toca <strong>♡ Me gusta</strong> en cualquier historia o reseña y aparecerá aquí.</p><Link className="button" href="/">Explorar historias</Link></>}/></>}
-      {tab==='guardados'&&<><h2>Guardados</h2><PostList items={saves} verb="Guardada" empty={<><p>No tienes publicaciones guardadas.</p><p>Usa <strong>□ Guardar</strong> para leer después.</p><Link className="button" href="/resenas">Ver reseñas</Link></>}/>
+      {tab==='guardados'&&<><h2>Guardados</h2><PostList player items={saves} verb="Guardada" empty={<><p>No tienes publicaciones guardadas.</p><p>Usa <strong>□ Guardar</strong> para leer después.</p><Link className="button" href="/resenas">Ver reseñas</Link></>}/>
         {!!picks.length&&<><h3>Selecciones de la semana</h3><ul className="profile-list">{picks.map(p=><li key={p.id}><Link className="profile-item" href={`/semana/${p.slug}`}><span className="profile-thumb">{p.cover&&<KiinImage media={p.cover} square/>}</span><span><span className="eyebrow">{p.kind==='album'?'Álbum':'Canción'} de la semana</span><strong>{p.title}</strong><small className="muted">{p.artist}</small></span></Link></li>)}</ul></>}</>}
       {tab==='historial'&&<><div className="tab-head"><h2>Historial</h2>{!!history.length&&<button className="link-button" disabled={!ready||busy} onClick={()=>run(clearHistory as ()=>Promise<ReaderResult>,()=>router.refresh())}>Borrar historial</button>}</div>
         <PostList items={history} verb="Abierta por última vez" empty={<><p>Aquí verás las publicaciones que abras con tu sesión iniciada.</p><Link className="button" href="/">Empezar a leer</Link></>}/></>}

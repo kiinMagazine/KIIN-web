@@ -1,5 +1,15 @@
-'use client';
-import {useState} from 'react';
+import SpotifyPlayer,{YouTubePlayer} from './SpotifyPlayer';
 import {parseSpotifyUrl,parseYoutubeUrl} from '@/lib/embeds';
-function Facade({url,title}:{url:string;title:string}){const [play,setPlay]=useState(false);return play?<iframe className="music-frame" src={url} title={title} loading="lazy" allow="encrypted-media; fullscreen" referrerPolicy="strict-origin-when-cross-origin"/>:<div className="facade"><p>{title}</p><button onClick={()=>setPlay(true)}>Reproducir en la página</button><small>Al reproducir se conecta con el servicio externo.</small></div>;}
-export default function Music({spotify,youtube,embeds=false}:{spotify:string|null;youtube:string|null;embeds?:boolean}){const s=spotify?parseSpotifyUrl(spotify):null,y=youtube?parseYoutubeUrl(youtube):null;return <><div className="music-links">{s&&<a className="button" href={s.url} target="_blank" rel="noopener noreferrer">Escuchar en Spotify ↗</a>}{y&&<a className="button" href={y.url} target="_blank" rel="noopener noreferrer">Ver en YouTube ↗</a>}</div>{embeds&&<div className="embed-grid">{s&&<Facade key={s.embedUrl} url={s.embedUrl} title="Reproductor de Spotify"/>}{y&&<Facade key={y.embedUrl} url={y.embedUrl} title="Reproductor de YouTube"/>}</div>}</>;}
+
+/**
+ * Música de una pieza con el reproductor único de KIIN: Spotify si hay enlace; si no, YouTube; si no hay ninguno, nada
+ * (sin hueco). Con los dos, YouTube queda como enlace secundario.
+ */
+export default function Music({spotify,youtube,title}:{spotify:string|null;youtube:string|null;title:string}){
+  const s=spotify?parseSpotifyUrl(spotify):null,y=youtube?parseYoutubeUrl(youtube):null;
+  if(!s&&!y)return null;
+  return <div className="music">
+    {s?<SpotifyPlayer url={s.url} title={title}/>:<YouTubePlayer url={y!.url} title={title}/>}
+    {s&&y&&<a className="music-alt" href={y.url} target="_blank" rel="noopener noreferrer">Ver en YouTube <span aria-hidden="true">↗</span><span className="sr-only"> (abre en otra pestaña)</span></a>}
+  </div>;
+}

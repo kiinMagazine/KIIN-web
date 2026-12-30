@@ -8,7 +8,7 @@ export function generateMetadata(){return metadata('Sigue KIIN por RSS','Recibe 
  */
 export default function Rss(){
   const feed=`${site.url||''}/rss.xml`;
-  return <div className="wrap"><header className="page-header"><p className="eyebrow">Sin algoritmo de por medio</p><h1>Sigue KIIN por RSS.</h1></header>
+  return <div className="wrap"><header className="page-header"><p className="eyebrow">Sin algoritmo de por medio</p><h1>Sigue KIIN por RSS</h1></header>
     <article className="long-copy prose">
       <p>RSS te avisa de cada publicación nueva de KIIN en la aplicación de noticias que prefieras (por ejemplo Feedly, Inoreader, NetNewsWire o Reeder), sin crear cuenta ni depender de redes sociales.</p>
       <h2>Cómo suscribirte</h2>

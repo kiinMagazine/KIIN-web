@@ -104,7 +104,7 @@ export default function HeroCarousel({slides}:{slides:Slide[]}){
       <Link className="carousel-link" href={slide.href} aria-label={`${slide.title}: abrir`}>
         <span className="carousel-kicker">{slide.kicker}</span>
         <strong className="carousel-title">{slide.title}</strong>
-        <span className="carousel-cta">Leer más ↗</span>
+        <span className="carousel-cta">Leer más</span>
       </Link>
     </div>
     {count>1&&<div className="carousel-controls">

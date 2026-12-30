@@ -8,7 +8,7 @@ import {metadata} from '@/lib/seo';
 export const dynamic='force-dynamic';
 export function generateMetadata(){return {...metadata('Mi perfil','Tus me gusta, guardados e historial en KIIN.','/cuenta'),robots:{index:false,follow:false}};}
 export default async function Page(){
-  if(isDemo())return <div className="wrap"><header className="page-header"><p className="eyebrow">Tu cuenta KIIN</p><h1>Mi perfil.</h1></header><p className="demo-notice">Las cuentas se activan al conectar el proyecto con Supabase.</p></div>;
+  if(isDemo())return <div className="wrap"><header className="page-header"><p className="eyebrow">Tu cuenta KIIN</p><h1>Mi perfil</h1></header><p className="demo-notice">Las cuentas se activan al conectar el proyecto con Supabase.</p></div>;
   let data;
   try{data=await readerData();}
   catch(e){if(e instanceof AuthError){redirect(e.code==='MUST_CHANGE_PASSWORD'?'/cuenta/cambiar-contrasena':'/cuenta/entrar?next=/cuenta');}throw e;}

@@ -3,22 +3,11 @@ import {useId,useState} from 'react';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import {useActionLock} from '@/lib/use-action-lock';
+import PasswordField from './PasswordField';
 import {signIn,signUp,requestPasswordReset,resetPassword,verifyEmail,changePassword,type ReaderResult} from '@/app/cuenta-actions';
 
 export type AuthMode='entrar'|'registro'|'recuperar'|'restablecer'|'verificar'|'cambiar';
 
-/** Campo de contraseña con mostrar/ocultar y guía de longitud en vivo (sin reglas de composición: frase larga > símbolos). */
-function PasswordField({name,label,autoComplete,error,hint=false}:{name:string;label:string;autoComplete:string;error?:string;hint?:boolean}){
-  const id=useId(),[show,setShow]=useState(false),[length,setLength]=useState(0);
-  const help=hint?`${id}-help`:undefined,err=error?`${id}-err`:undefined;
-  return <div className="field">
-    <label htmlFor={id}>{label}</label>
-    <div className="password-row"><input id={id} name={name} type={show?'text':'password'} autoComplete={autoComplete} required minLength={hint?12:1} maxLength={128} aria-invalid={!!error} aria-describedby={[help,err].filter(Boolean).join(' ')||undefined} onChange={e=>setLength([...e.target.value].length)}/>
-      <button type="button" className="link-button" aria-pressed={show} aria-controls={id} onClick={()=>setShow(s=>!s)}>{show?'Ocultar':'Mostrar'}</button></div>
-    {hint&&<small id={help} className={length>=12?'hint ok':'hint'}>{length>=12?'Longitud suficiente.':`Mínimo 12 caracteres (llevas ${length}).`} Una frase de varias palabras funciona bien; evita contraseñas que uses en otros sitios.</small>}
-    {error&&<small id={err} className="field-error" role="alert">{error}</small>}
-  </div>;
-}
 function TextField({name,label,type='text',autoComplete,error,help,...rest}:{name:string;label:string;type?:string;autoComplete?:string;error?:string;help?:string}&React.InputHTMLAttributes<HTMLInputElement>){
   const id=useId();
   return <div className="field"><label htmlFor={id}>{label}</label><input id={id} name={name} type={type} autoComplete={autoComplete} aria-invalid={!!error} aria-describedby={[help&&`${id}-help`,error&&`${id}-err`].filter(Boolean).join(' ')||undefined} {...rest}/>

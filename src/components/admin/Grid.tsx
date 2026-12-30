@@ -26,7 +26,7 @@ export default function Grid({rows,posts,admins,demo}:{rows:GridRow[];posts:{id:
       <p className="muted">Etapa 1: a la hora de Instagram los tres administradores reciben un aviso para publicar. La publicación automática llegará con la integración de Meta.</p>
     </section>
     <section className="account-section"><h2>Parrilla</h2>
-      {!rows.length?<p>Todavía no hay publicaciones en la parrilla.</p>:<ul className="grid-list">{rows.map(r=><li key={r.id}>
+      {!rows.length?<p className="empty-state">Todavía no hay nada en el calendario. Elige una publicación arriba y ponle fecha.</p>:<ul className="grid-list">{rows.map(r=><li key={r.id}>
         <strong>{r.title}</strong>
         <span>Web: {fmt(r.web_publish_at)}</span>
         <span>{r.instagram?`Instagram: ${fmt(r.instagram_at)}`:'Sin Instagram'}</span>

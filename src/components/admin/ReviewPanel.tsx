@@ -37,7 +37,7 @@ export default function ReviewPanel({review,names,demo,detail=false}:{review:Adm
     </div>}
     {review.status==='published'&&review.review.stars!=null&&<p>Estrellas KIIN: <strong>{fmt(review.review.stars)} ★</strong></p>}
     {detail&&review.votes.length>0&&<ul className="vote-list">{review.votes.map(v=><li key={v.admin_id}><strong>{names[v.admin_id]??'Administrador'}</strong>: {v.approved?'autoriza':'aún no autoriza'} · {v.stars_vote} ★{v.comment&&<> — «{v.comment}»</>}</li>)}</ul>}
-    {!detail&&<Link className="read-more" href={`/admin/resenas/${review.id}`}>{voting&&!review.mine?'Votar ↗':'Abrir ↗'}</Link>}
+    {!detail&&<Link className="read-more" href={`/admin/resenas/${review.id}`}>{voting&&!review.mine?'Votar':'Abrir'}</Link>}
     {detail&&<div className="review-actions">
       {review.review.state==='draft'&&review.status!=='archived'&&<button disabled={demo||!ready||busy} onClick={()=>run(()=>submitReview(review.id))}>Enviar a votación</button>}
       {voting&&<fieldset className="vote-form"><legend>Tu voto</legend>

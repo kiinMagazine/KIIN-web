@@ -13,6 +13,7 @@ export const LIMITS={
   verify_ip:{limit:20,window:60*60},
   password_change_account:{limit:10,window:60*60},
   admin_create_account:{limit:10,window:60*60},
+  mundo_report_ip:{limit:10,window:60*60},
 } as const;
 export type LimitName=keyof typeof LIMITS;
 

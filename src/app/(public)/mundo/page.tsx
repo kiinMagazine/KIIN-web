@@ -7,7 +7,7 @@ import './mundo.css';
 
 export const revalidate=300;
 export const metadata:Metadata={
-  title:'Recomendación mundial',
+  title:'Mundo',
   description:'Gira el globo, toca un país y descubre artistas emergentes de todo el mundo, con enlaces a Spotify, YouTube y TikTok.',
   alternates:{canonical:'/mundo'},
 };
@@ -22,6 +22,6 @@ async function load():Promise<{overview:Overview;genres:Genre[]}|null>{
 
 export default async function MundoPage(){
   const data=await load();
-  if(!data)return <section className="wrap section"><h1>Recomendación mundial</h1><p>La sección Mundo no está disponible en este momento. Vuelve a intentarlo en un rato.</p></section>;
+  if(!data)return <section className="wrap section"><h1>Mundo</h1><p>La sección Mundo no está disponible en este momento. Vuelve a intentarlo en un rato.</p></section>;
   return <MundoApp overview={data.overview} genres={data.genres}/>;
 }

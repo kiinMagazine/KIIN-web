@@ -42,11 +42,14 @@ try{
   // Comprobación previa: la migración 13 debe existir en producción.
   const probe=await sb.from('mundo_runs').select('id',{head:true,count:'exact'});
   if(probe.error)throw new Error(`La migración 13_mundo.sql no parece aplicada en producción (${probe.error.message}).`);
+  // Y la 14 (nombre en alfabeto latino): sin ella no hay columna name_latin donde escribir.
+  const probe14=await sb.from('artists').select('name_latin',{head:true,count:'exact'});
+  if(probe14.error)throw new Error(`La migración 14_pulido.sql no parece aplicada en producción (${probe14.error.message}). Aplícala antes de publicar el catálogo.`);
   await copy('mundo_genres','select slug,name_es,phrase_es,sort from public.mundo_genres','slug');
   await copy('mundo_genre_tags','select tag,genre from public.mundo_genre_tags','tag');
   await copy('mundo_countries','select iso,name_es,name_en,lon,lat,is_target,as_point from public.mundo_countries','iso');
   await copy('mundo_runs',`select id,dump,status,stage,started_at,finished_at,added,total,report from public.mundo_runs where status<>'en_curso' order by id`,'id');
-  const n=await copy('artists',`select mbid,name,country,kind,disambiguation,first_release::text,last_release::text,last_release_title,last_release_precision,last_release_kind,genres,wikidata,
+  const n=await copy('artists',`select mbid,name,name_latin,country,kind,disambiguation,first_release::text,last_release::text,last_release_title,last_release_precision,last_release_kind,genres,wikidata,
       lb_listens,lb_users,lf_listeners,lf_playcount,growth_score,growing,state,entry_rule,kiin_pick,first_seen_at,first_seen_run,last_seen_run,state_changed_at,updated_at from public.artists`,'mbid');
   await copy('artist_links',`select artist,platform,url,source,status,consecutive_failures,last_failure_on::text,last_checked_at,created_at,updated_at from public.artist_links`,'artist,platform',1000);
   // Enlaces que ya no están en local: se quitan en producción.

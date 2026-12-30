@@ -1,6 +1,7 @@
 import {z} from 'zod';
 import {sessionClient} from '@/lib/supabase/server';
 import {isDemo} from '@/lib/supabase/config';
+import {allow,clientIp,TOO_MANY} from '@/lib/auth/rate-limit';
 
 /**
  * API de /mundo. La recomendación la decide la base (funciones mundo_*, security definer):
@@ -22,6 +23,7 @@ const schemas={
   generos:z.object({genres:z.array(slug).max(30)}),
   fusionar:z.object({views:z.array(z.object({a:uuid,t:z.number().int().min(0)})).max(3000),likes:ids(500),dislikes:ids(500),genres:z.array(slug).max(30)}),
   olvidar:z.object({}),
+  reportar:z.object({mbid:uuid,note:z.string().trim().max(280).default('')}),
 } as const;
 type Action=keyof typeof schemas;
 
@@ -83,5 +85,10 @@ export async function POST(request:Request,{params}:{params:Promise<{accion:stri
     case 'generos':return call('mundo_set_genres',{p_genres:v.genres});
     case 'fusionar':return call('mundo_merge',{p_views:v.views,p_likes:v.likes,p_dislikes:v.dislikes,p_genres:v.genres});
     case 'olvidar':return call('mundo_forget',{});
+    case 'reportar':{
+      // País incorrecto: llega al panel como aviso (uno por artista). Límite por IP para que no se use como canal de spam.
+      if(!await allow('mundo_report_ip',await clientIp()))return failure(429,TOO_MANY);
+      return call('mundo_report_country',{p_artist:v.mbid,p_note:v.note});
+    }
   }
 }

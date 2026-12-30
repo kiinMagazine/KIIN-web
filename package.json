@@ -21,7 +21,8 @@
     "mundo:enlaces": "node --env-file=.env.development.local scripts/mundo/verificar-enlaces.mjs",
     "mundo:muestra": "node --env-file=.env.development.local scripts/mundo/revisar-muestra.mjs",
     "mundo:prueba-ui": "node scripts/mundo/prueba-ui.mjs",
-    "mundo:publicar": "node scripts/mundo/publicar.mjs"
+    "mundo:publicar": "node scripts/mundo/publicar.mjs",
+    "mundo:latinos": "node --env-file=.env.development.local scripts/mundo/nombres-latinos.mjs"
   },
   "engines": {
     "node": ">=22"

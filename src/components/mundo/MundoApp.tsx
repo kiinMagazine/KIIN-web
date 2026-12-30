@@ -25,10 +25,13 @@ const fmtDate=(iso:string)=>new Intl.DateTimeFormat('es-MX',{day:'numeric',month
 export default function MundoApp({overview,genres}:{overview:Overview;genres:Genre[]}){
   const canvas=useRef<HTMLCanvasElement>(null),escena=useRef<HTMLDivElement>(null),probe=useRef<HTMLElement>(null),cardRef=useRef<HTMLDivElement>(null);
   const globe=useRef<Globe|null>(null);
-  const busy=useRef(false);
+  // Un solo estado define el país activo para globo, etiqueta y tarjeta: el de la tarjeta, o el que se acaba de tocar
+  // mientras llega su respuesta (pending; '' = ninguno, durante el giro de «Sorpréndeme»). Gana siempre el último pedido.
+  const seq=useRef(0),inflight=useRef<AbortController|null>(null);
   const pickRef=useRef<(p:MapCountry)=>void>(()=>{});
   const [ready,setReady]=useState<'cargando'|'listo'|'error'>('cargando');
-  const [label,setLabel]=useState('México');
+  const [label,setLabel]=useState('Elige un país');
+  const [pending,setPending]=useState<string|null>(null);
   const [local,setLocal]=useState<L.LocalState>(L.emptyState);
   const localRef=useRef(local);
   useEffect(()=>{localRef.current=local;},[local]);
@@ -36,10 +39,13 @@ export default function MundoApp({overview,genres}:{overview:Overview;genres:Gen
   const accountRef=useRef(account);
   useEffect(()=>{accountRef.current=account;},[account]);
   const [card,setCard]=useState<CardState>({kind:'intro'});
+  const cardState=useRef(card);
+  useEffect(()=>{cardState.current=card;},[card]);
   const [spinning,setSpinning]=useState(false);
   const [mapData,setMapData]=useState<MapEntry[]|null>(null);
   const [mapTick,setMapTick]=useState(0);
   const [note,setNote]=useState('');
+  const [editGenres,setEditGenres]=useState(false);
 
   const active=useMemo(()=>new Map(overview.countries.map(c=>[c.iso,c.n])),[overview]);
   const quieto=useCallback(()=>typeof window!=='undefined'&&matchMedia('(prefers-reduced-motion: reduce)').matches,[]);
@@ -80,11 +86,19 @@ export default function MundoApp({overview,genres}:{overview:Overview;genres:Gen
         if(!alive)return;
         g.load(topo as Topology,paises as MapCountry[],overview.points.map(p=>({i:-1,iso:p.iso,es:p.es,en:p.en,c:p.c})));
         g.setActive(active.keys());
-        const mx=g.byIso('MX');if(mx)g.marca(mx);
         setReady('listo');
       }).catch(()=>alive&&setReady('error'));
     return ()=>{alive=false;g.destroy();globe.current=null;};
   },[overview,active,quieto]);
+
+  const cardIso=card.kind==='card'?card.data.country:card.kind==='exhausted'?card.data.country:card.kind==='empty'?card.country.iso:null;
+  const activeIso=pending!==null?(pending||null):cardIso;
+  useEffect(()=>{
+    if(ready!=='listo')return;
+    const g=globe.current,p=activeIso?g?.byIso(activeIso)??null:null;
+    g?.marca(p);
+    if(pending!=='')setLabel(p?p.es:'Elige un país');
+  },[activeIso,pending,ready]);
 
   // Países descubiertos (rayas naranjas).
   useEffect(()=>{
@@ -109,44 +123,48 @@ export default function MundoApp({overview,genres}:{overview:Overview;genres:Gen
 
   // ───── Pedir una recomendación al servidor ─────
   const request=useCallback(async(p:RecParams):Promise<Recommendation|null>=>{
-    if(busy.current)return null; // doble toque: se ignora mientras hay un pedido en curso (y el servidor también lo resuelve)
-    busy.current=true;
+    // El último toque gana: el pedido anterior se cancela y una respuesta vieja nunca se muestra.
+    // (Un doble toque sobre el mismo país da el mismo artista: lo resuelve el servidor.)
+    const id=++seq.current;inflight.current?.abort();const ctl=new AbortController();inflight.current=ctl;
     try{
-      const s=localRef.current,a=accountRef.current;
-      const current=card.kind==='card'?card.data.mbid:null;
+      const s=localRef.current,a=accountRef.current,cs=cardState.current;
+      const current=cs.kind==='card'?cs.data.mbid:null;
       const body=a?{mode:p.mode,country:p.country??null,genre:p.genre??null,current,restart:!!p.restart}
         :{mode:p.mode,country:p.country??null,genre:p.genre??null,current,restart:false,seen:L.allSeen(s),
           prefer:p.country&&(p.mode==='pais'||p.mode==='otro')?(s.prefer[p.country]??[]).slice(-1500):[],genres:s.genres,likes:s.likes,dislikes:s.dislikes,surprise_n:s.surpriseN};
-      const res=await post<Recommendation>('recomendar',body);
+      const res=await post<Recommendation>('recomendar',body,ctl.signal);
+      if(id!==seq.current)return null;
       if(!a&&!isExhausted(res)){
         const c=res as Card;
         updateLocal(st=>{let n=L.markSeen(st,c.country,c.mbid);if(p.mode==='sorpresa'&&typeof c.surprise_n==='number')n={...n,surpriseN:c.surprise_n};return n;});
       }
       return res;
-    }catch(e){setNote(e instanceof Error?e.message:'Algo falló.');return null;}
-    finally{busy.current=false;}
-  },[card,updateLocal]);
+    }catch(e){
+      if(ctl.signal.aborted||id!==seq.current)return null;
+      setPending(null);setNote(e instanceof Error?e.message:'Algo falló.');return null;
+    }
+  },[updateLocal]);
 
-  const show=useCallback((res:Recommendation,country?:string)=>{
+  const show=useCallback((res:Recommendation)=>{
     if(isExhausted(res))setCard({kind:'exhausted',data:res});
     else{setCard({kind:'card',data:res as Card,key:Date.now()});setMapTick(t=>t+1);}
-    setNote('');
-    const g=globe.current,iso=isExhausted(res)?res.country??country:(res as Card).country;
-    if(g&&iso){const m=g.byIso(iso);if(m)g.marca(m);}
+    setNote('');setPending(null);
   },[]);
 
   const pickCountry=useCallback(async(p:MapCountry,mode:'pais'|'otro'='pais',restart=false)=>{
     const g=globe.current;if(!g)return;
     g.salta();
+    setPending(p.iso);
     if(mode==='pais')g.ve(p,false,enseña);
     if(!active.has(p.iso)){
       // País sin artistas suficientes: se dice y se ofrece el más cercano con artistas.
       const near=g.all().filter(q=>active.has(q.iso)).sort((a,b)=>geoDistance(p.c,a.c)-geoDistance(p.c,b.c))[0]??null;
-      setCard({kind:'empty',country:p,nearest:near});return;
+      seq.current++;inflight.current?.abort();
+      setCard({kind:'empty',country:p,nearest:near});setPending(null);return;
     }
     if(restart&&!accountRef.current)updateLocal(s=>L.restartCountry(s,p.iso));
     const res=await request({mode,country:p.iso,restart});
-    if(res)show(res,p.iso);
+    if(res)show(res);
   },[active,enseña,request,show,updateLocal]);
   useEffect(()=>{pickRef.current=pickCountry;},[pickCountry]);
 
@@ -156,7 +174,7 @@ export default function MundoApp({overview,genres}:{overview:Overview;genres:Gen
     const res=await request({mode:'sorpresa'});if(!res)return;
     if(isExhausted(res)){setCard({kind:'exhausted',data:res});return;}
     const c=res as Card,dest=g.byIso(c.country);if(!dest){show(res);return;}
-    setSpinning(true);setCard(prev=>({...prev,busy:true}) as CardState);
+    setPending('');setSpinning(true);setCard(prev=>({...prev,busy:true}) as CardState);
     g.ve(dest,true,()=>{setSpinning(false);show(res);enseña();});
   },[enseña,request,show]);
 
@@ -164,15 +182,14 @@ export default function MundoApp({overview,genres}:{overview:Overview;genres:Gen
   const restart=useCallback((iso:string)=>{const p=globe.current?.byIso(iso);if(p)void pickCountry(p,'pais',true);},[pickCountry]);
 
   const openArtist=useCallback(async(mbid:string)=>{
-    if(busy.current)return;busy.current=true;
+    const id=++seq.current;inflight.current?.abort();const ctl=new AbortController();inflight.current=ctl;
     try{
-      const res=await post<Card>('artista',{mbid,seen:accountRef.current?[]:L.allSeen(localRef.current)});
-      if(!res)return;
+      const res=await post<Card>('artista',{mbid,seen:accountRef.current?[]:L.allSeen(localRef.current)},ctl.signal);
+      if(!res||id!==seq.current)return;
       if(!accountRef.current&&res.state==='activo')updateLocal(s=>L.markSeen(s,res.country,res.mbid));
       const p=globe.current?.byIso(res.country);if(p)globe.current?.ve(p,false,enseña);
-      setCard({kind:'card',data:res,key:Date.now()});setMapTick(t=>t+1);
-    }catch(e){setNote(e instanceof Error?e.message:'Algo falló.');}
-    finally{busy.current=false;}
+      setCard({kind:'card',data:res,key:Date.now()});setPending(null);setMapTick(t=>t+1);
+    }catch(e){if(!ctl.signal.aborted&&id===seq.current)setNote(e instanceof Error?e.message:'Algo falló.');}
   },[enseña,updateLocal]);
 
   const openGenre=useCallback(async(slug:string)=>{
@@ -205,17 +222,19 @@ export default function MundoApp({overview,genres}:{overview:Overview;genres:Gen
     setMapTick(t=>t+1);setNote('Tu mapa quedó vacío. Empieza por cualquier país.');
   },[updateLocal]);
 
+  const report=useCallback(async(mbid:string)=>{try{await post('reportar',{mbid});return true;}catch{return false;}},[]);
+
   const goCountry=useCallback((iso:string)=>{const p=globe.current?.byIso(iso);if(p){void pickCountry(p);escena.current?.scrollIntoView({block:'center',behavior:quieto()?'auto':'smooth'});}},[pickCountry,quieto]);
 
   const lastUpdate=overview.last_update;
-  return <div className="mundo">
+  return <div className="mundo wrap">
     <i ref={probe} hidden/>
+    <div className="m-cabeza">
+      <div><h1>Mundo</h1><p className="m-lede">Recomendación mundial</p></div>
+      <SearchBox active={active} onCountry={goCountry} onArtist={openArtist} onGenre={openGenre}/>
+    </div>
     <div className="m-main">
-      <section className="m-izq" aria-label="Globo">
-        <div className="m-cabeza">
-          <h1>Recomendación mundial</h1>
-          <SearchBox active={active} onCountry={goCountry} onArtist={openArtist} onGenre={openGenre}/>
-        </div>
+      <section className="m-izq" aria-label="Globo"><div className="m-izq-in">
         <div className="m-escena" ref={escena}>
           <canvas ref={canvas} id="globo" tabIndex={0} role="img" aria-label="Globo terráqueo. Usa las flechas para girarlo y + o − para acercarlo. También puedes elegir un país con el buscador o desde Tu mapa."/>
           {ready!=='listo'&&<p className="m-carga">{ready==='error'?'No se pudo cargar el mapa. Revisa tu conexión y vuelve a abrir la página.':'Cargando el globo…'}</p>}
@@ -223,18 +242,19 @@ export default function MundoApp({overview,genres}:{overview:Overview;genres:Gen
           <div className="m-zoom"><button type="button" aria-label="Acercar" onClick={()=>globe.current?.acerca(1.4)}>+</button><button type="button" aria-label="Alejar" onClick={()=>globe.current?.acerca(1/1.4)}>−</button></div>
         </div>
         <button type="button" className="m-gira" onClick={surprise} disabled={ready!=='listo'}>{spinning?'Girando… toca para saltar':card.kind==='card'&&card.data.mode==='sorpresa'?'Sorpréndeme otra vez':'Sorpréndeme'}</button>
-      </section>
+      </div></section>
       <section className="m-der" aria-label="Tu recomendación">
         <div ref={cardRef}>
           <ArtistCard state={card} spinning={spinning} note={note} reaction={reaction} total={overview.total} countries={active.size}
-            onReact={react} onOtro={otro} onRestart={restart} onCountry={goCountry} onArtist={openArtist}/>
+            onReact={react} onOtro={otro} onRestart={restart} onCountry={goCountry} onArtist={openArtist} onReport={report}/>
         </div>
         <div className="m-gustos">
-          <h2>Tus gustos</h2>
-          <p className="m-sub">{logged?'Se guardan en tu cuenta.':'Se guardan en este navegador. Inicia sesión para llevarlos a tu cuenta.'}</p>
-          <div className="m-fila" role="group" aria-label="Géneros que te gustan">
+          <div className="m-gustos-cabeza"><h2>Tus gustos</h2><button type="button" className="m-btn" aria-expanded={editGenres} aria-controls="m-generos-lista" onClick={()=>setEditGenres(v=>!v)}>{editGenres?'Listo':'Editar'}</button></div>
+          {!editGenres&&<p className="m-sub">{myGenres.length?genres.filter(g=>myGenres.includes(g.slug)).map(g=>g.name).join(' · '):'Todavía no eliges géneros. Con Editar los marcas y las recomendaciones los toman en cuenta.'}</p>}
+          {editGenres&&<div id="m-generos-lista" className="m-fila" role="group" aria-label="Géneros que te gustan">
             {genres.map(g=><button key={g.slug} type="button" className="m-chip" aria-pressed={myGenres.includes(g.slug)} onClick={()=>toggleGenre(g.slug)}>{g.name}</button>)}
-          </div>
+          </div>}
+          <p className="m-sub">{logged?'Se guardan en tu cuenta.':'Se guardan en este navegador. Inicia sesión para llevarlos a tu cuenta.'}</p>
         </div>
       </section>
     </div>

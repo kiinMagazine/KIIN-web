@@ -84,6 +84,7 @@ sql_paths = [
   "./11_auth_lookup.sql",
   "./12_review_quorum.sql",
   "./13_mundo.sql",
+  "./14_pulido.sql",
 ]
 
 [db.network_restrictions]

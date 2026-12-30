@@ -58,6 +58,6 @@ export default function SearchBox({active,onCountry,onArtist,onGenre}:{active:Ma
       {status==='empty'&&<li role="presentation" className="g">Sin resultados. Prueba con un país, como Japón, o un género, como rap.</li>}
       {status==='error'&&<li role="presentation" className="g">No pudimos buscar. Intenta de nuevo.</li>}
     </ul>
-    <span className="sr" role="status">{status==='loading'?'Buscando…':shown?`${items.length} resultados`:''}</span>
+    <span className="sr" role="status">{status==='loading'?'Buscando…':shown?`${items.length} ${items.length===1?"resultado":"resultados"}`:''}</span>
   </div>;
 }

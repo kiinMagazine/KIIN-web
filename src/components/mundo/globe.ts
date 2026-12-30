@@ -83,8 +83,17 @@ export class Globe{
     for(const k of ['bg','fg','firme','linea','mar','tierra','tierra2','naranja','sobre'] as const){this.probe.style.color=`var(--m-${k})`;this.col[k]=getComputedStyle(this.probe).color;}
     this.patron=null;this.pide();
   }
-  private mide=()=>{const r=this.escena.getBoundingClientRect();this.W=r.width;this.H=r.height;this.dpr=Math.min(devicePixelRatio||1,2);this.cv.width=this.W*this.dpr;this.cv.height=this.H*this.dpr;this.escala();};
-  private escala(){this.pr.scale(Math.min(this.W,this.H)*.455*this.zoom).translate([this.W/2-3,this.H/2-4]);this.pide();}
+  private mide=()=>{const r=this.escena.getBoundingClientRect(),antes=this.W>0;this.W=r.width;this.H=r.height;this.dpr=Math.min(devicePixelRatio||1,2);this.cv.width=this.W*this.dpr;this.cv.height=this.H*this.dpr;this.escala(antes&&!this.cb.quieto());};
+  /** Cambio de tamaño del bloque (p. ej. al abrir el reproductor): el globo pasa de su tamaño anterior al nuevo en 250 ms. */
+  private escAnim:{a:number;b:number;ta:[number,number];tb:[number,number];t0:number}|null=null;
+  /** Sin acercar, el globo y su sombra dura (8 y 9 px) caben con 24 px libres por lado; se centra contando la sombra.
+   *  Al acercar crece dentro del marco (el canvas no pinta sobre el borde). */
+  private escala(suave=false){
+    const pad=24,sx=8,sy=9,R=Math.max(40,(Math.min(this.W-sx,this.H-sy)-2*pad)/2),r=R*this.zoom,t:[number,number]=[(this.W-sx)/2,(this.H-sy)/2];
+    if(suave)this.escAnim={a:this.pr.scale(),b:r,ta:this.pr.translate() as [number,number],tb:t,t0:performance.now()};
+    else{this.escAnim=null;this.pr.scale(r).translate(t);}
+    this.pide();
+  }
   pide=()=>{if(!this.raf&&this.vis)this.raf=requestAnimationFrame(this.cuadro);};
   private traza(o:GeoPermissibleObjects,relleno:string|CanvasPattern|null,borde?:string,g?:number){const cx=this.cur;cx.beginPath();this.ruta(o);if(relleno){cx.fillStyle=relleno;cx.fill();}if(borde){cx.strokeStyle=borde;cx.lineWidth=g??1;cx.stroke();}}
   private patron:CanvasPattern|null=null;
@@ -95,7 +104,7 @@ export class Globe{
     return this.patron=this.cx.createPattern(p,'repeat');
   }
   private dibuja(ahora:number){
-    const mueve=!!(this.anim||this.inercia||this.dedos.size);this.pr.precision(mueve?0:.4);
+    const mueve=!!(this.anim||this.inercia||this.dedos.size||this.escAnim);this.pr.precision(mueve?0:.4);
     // En equipos lentos, mientras se mueve se omiten retícula y fronteras.
     if(mueve&&this.antes0)this.ritmo+=(Math.min(120,ahora-this.antes0)-this.ritmo)*.2;this.antes0=mueve?ahora:0;
     const ligero=mueve&&this.ritmo>24;
@@ -156,7 +165,7 @@ export class Globe{
     if(!this.geo)return;
     const g=this.geo;
     if(!ligero)this.traza(this.ret,null,this.col.linea,1);
-    const mov=!!(this.anim||this.inercia||this.dedos.size),f=g.f;
+    const mov=!!(this.anim||this.inercia||this.dedos.size||this.escAnim),f=g.f;
     if(mov)this.tierraRapida(cx);
     else{this.traza(g.todo,this.col.tierra);this.traza(g.con,this.col.tierra2);if(g.vistos)this.traza(g.vistos,this.rayado());}
     if(this.sobre&&this.sobre!==this.sel&&!this.sobre.point)this.traza(f[this.sobre.i],this.col.fg);
@@ -164,6 +173,12 @@ export class Globe{
     if(!ligero)this.traza(g.borde,null,this.col.mar,.8);
     // Países pequeños: puntos tocables (solo los activos o el seleccionado).
     const r=this.pr.rotate(),centro:[number,number]=[-r[0],-r[1]];
+    // Territorio elegido que mide menos de 24 px en pantalla: anillo naranja para que se vea.
+    if(this.sel&&geoDistance(this.sel.c,centro)<Math.PI/2-.02){
+      const q=this.pr(this.sel.c);let chico=!!this.sel.point;
+      if(!chico){const b=this.ruta.bounds(f[this.sel.i]);chico=Math.max(b[1][0]-b[0][0],b[1][1]-b[0][1])<24;}
+      if(q&&chico){cx.beginPath();cx.arc(q[0],q[1],18,0,7);cx.lineWidth=3;cx.strokeStyle=this.col.naranja;cx.stroke();cx.beginPath();cx.arc(q[0],q[1],21,0,7);cx.lineWidth=1.5;cx.strokeStyle=this.col.sobre;cx.stroke();}
+    }
     for(const p of this.paises){
       if(!p.point||(!this.activos.has(p.iso)&&p!==this.sel))continue;
       if(geoDistance(p.c,centro)>Math.PI/2-.05)continue;
@@ -187,6 +202,11 @@ export class Globe{
   }
   private cuadro=(ahora:number)=>{
     this.raf=0;this.frames++;
+    if(this.escAnim){
+      const e=this.escAnim,t=Math.min(1,(ahora-e.t0)/250),k=1-(1-t)**3;
+      this.pr.scale(e.a+(e.b-e.a)*k).translate([e.ta[0]+(e.tb[0]-e.ta[0])*k,e.ta[1]+(e.tb[1]-e.ta[1])*k]);
+      if(t>=1)this.escAnim=null;
+    }
     if(this.anim){
       const an=this.anim,t=Math.min(1,(ahora-an.t0)/an.ms),e=an.giro?1-(1-t)**4:t<.5?4*t**3:1-(-2*t+2)**3/2;
       this.pr.rotate([an.a[0]+(an.b[0]-an.a[0])*e,an.a[1]+(an.b[1]-an.a[1])*e]);
@@ -197,7 +217,7 @@ export class Globe{
       this.inercia=this.inercia.map(v=>v*.94) as [number,number];if(Math.hypot(...this.inercia)<.04)this.inercia=null;
     }
     this.dibuja(ahora);
-    if(this.anim||this.inercia||this.pulso)this.pide();
+    if(this.anim||this.inercia||this.pulso||this.escAnim)this.pide();
   };
   private lim(v:number){return Math.max(-65,Math.min(65,v));}
 
@@ -222,11 +242,11 @@ export class Globe{
   }
   /** Centra un país (700 ms) o gira hasta él (≈2.8 s, «Sorpréndeme»). */
   ve(p:MapCountry,giro:boolean,fin?:()=>void){
-    this.inercia=null;this.sel=giro?null:p;this.pulso=0;
+    // Solo gira: qué país queda marcado lo decide la interfaz con marca() (un solo estado para globo, etiqueta y tarjeta).
+    this.inercia=null;this.pulso=0;
     const a=this.pr.rotate(),dest:[number,number]=[-p.c[0],this.lim(-p.c[1])];
     let dx=((dest[0]-a[0])%360+540)%360-180;if(giro)dx=(dx>0?dx-360:dx)-720;
-    const llega=()=>{this.sel=p;this.pr.rotate(dest);this.cb.onLabel(p.es);this.pulso=this.cb.quieto()?0:performance.now();this.pide();fin?.();};
-    if(!giro)this.cb.onLabel(p.es);
+    const llega=()=>{this.pr.rotate(dest);this.pulso=this.cb.quieto()?0:performance.now();this.pide();fin?.();};
     if(this.cb.quieto()){llega();return;}
     this.anim={a:[a[0],a[1]],b:[a[0]+dx,dest[1]],t0:performance.now(),ms:giro?2800:700,giro,ult:0,fin:llega};this.pide();
   }

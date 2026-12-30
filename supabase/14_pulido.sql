@@ -40,6 +40,9 @@ create table public.mundo_country_reports(
 alter table public.mundo_country_reports enable row level security;
 -- Nadie escribe directo: solo la función. El equipo lo lee desde el panel.
 create policy mundo_country_reports_admin_read on public.mundo_country_reports for select to authenticated using (public.is_admin());
+-- El navegador no lee ni escribe la tabla directo (la RLS ya lo impide; esto lo refuerza, como en el catálogo de la 13).
+revoke all on public.mundo_country_reports from anon;
+revoke insert,update,delete,truncate,references,trigger on public.mundo_country_reports from authenticated;
 
 create function public.mundo_report_country(p_artist uuid,p_note text default '') returns void language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_name text; v_country text; v_note text:=left(btrim(coalesce(p_note,'')),280);
